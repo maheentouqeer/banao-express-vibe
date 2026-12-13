@@ -196,4 +196,144 @@ async def rescan(scan_id: str, wait_for_completion: bool = True) -> dict:
         return {**status, 'message': 'Still running; call get_scan_status then get_findings.'}
     return await anyio.to_thread.run_sync(_status, context.user_id, scan_id)
 
+
+def _get_security_context(user_id: str, scan_id: str) -> dict:
+    with db.SessionLocal() as session:
+        scan = session.query(db.Scan).filter(
+            db.Scan.id == scan_id, db.Scan.owner_user_id == user_id
+        ).first()
+        if not scan:
+            raise ValueError("Scan not found for this account.")
+        plans = (
+            session.query(db.RemediationPlan)
+            .filter(db.RemediationPlan.scan_id == scan_id, db.RemediationPlan.owner_user_id == user_id)
+            .order_by(db.RemediationPlan.created_at.desc())
+            .all()
+        )
+        return {
+            "scan_id": scan.id,
+            "target": scan.target,
+            "status": scan.status,
+            "total_findings": len(scan.findings),
+            "open_findings": sum(1 for f in scan.findings if f.status == "open"),
+            "remediation_plans": [
+                {"id": p.id, "status": p.status, "file_path": p.file_path, "fingerprint": p.fingerprint}
+                for p in plans
+            ],
+        }
+
+
+def _prepare_remediation(user_id: str, scan_id: str, finding_id: str | None, target_origin: str | None) -> dict:
+    from agents.remediation_agent import prepare_remediation_plan
+    from backend.remediation_routes import _serialize_plan
+
+    with db.SessionLocal() as session:
+        scan = session.query(db.Scan).filter(
+            db.Scan.id == scan_id, db.Scan.owner_user_id == user_id
+        ).first()
+        if not scan:
+            raise ValueError("Scan not found for this account.")
+        plan = prepare_remediation_plan(session, scan, finding_id=finding_id, target_origin=target_origin)
+        return _serialize_plan(plan)
+
+
+def _approve_remediation(user_id: str, plan_id: str, actor: str) -> dict:
+    from agents.remediation_agent import approve_remediation_plan
+    from backend.remediation_routes import _serialize_plan
+
+    with db.SessionLocal() as session:
+        plan = session.query(db.RemediationPlan).filter(
+            db.RemediationPlan.id == plan_id, db.RemediationPlan.owner_user_id == user_id
+        ).first()
+        if not plan:
+            raise ValueError("Remediation plan not found for this account.")
+        return _serialize_plan(approve_remediation_plan(session, plan, actor=actor))
+
+
+def _execute_remediation(user_id: str, plan_id: str, workspace_path: str | None, require_sandcovery: bool) -> dict:
+    from pathlib import Path
+    from agents.remediation_agent import execute_and_verify_remediation
+    from backend.remediation_routes import _serialize_plan
+
+    with db.SessionLocal() as session:
+        plan = session.query(db.RemediationPlan).filter(
+            db.RemediationPlan.id == plan_id, db.RemediationPlan.owner_user_id == user_id
+        ).first()
+        if not plan:
+            raise ValueError("Remediation plan not found for this account.")
+        ws = Path(workspace_path).resolve() if workspace_path else Path.cwd()
+        updated = execute_and_verify_remediation(
+            session, plan, workspace_dir=ws, require_sandcovery=require_sandcovery
+        )
+        return _serialize_plan(updated)
+
+
+def _verify_remediation(user_id: str, plan_id: str) -> dict:
+    from backend.remediation_routes import _serialize_plan
+
+    with db.SessionLocal() as session:
+        plan = session.query(db.RemediationPlan).filter(
+            db.RemediationPlan.id == plan_id, db.RemediationPlan.owner_user_id == user_id
+        ).first()
+        if not plan:
+            raise ValueError("Remediation plan not found for this account.")
+        data = _serialize_plan(plan)
+        return {
+            "plan_id": data["id"],
+            "status": data["status"],
+            "verified": data["status"] == "verified_resolved",
+            "execution_backend": data["execution_backend"],
+            "verification_summary": data["verification_summary"],
+            "before_fingerprints": data["before_fingerprints"],
+            "after_fingerprints": data["after_fingerprints"],
+        }
+
+
+@mcp.tool()
+async def get_security_context(scan_id: str) -> dict:
+    """Return security posture and remediation plans for an owned scan."""
+    context = api_keys.get_current_api_key_context()
+    return await anyio.to_thread.run_sync(_get_security_context, context.user_id, scan_id)
+
+
+@mcp.tool()
+async def prepare_remediation(
+    scan_id: str,
+    finding_id: str | None = None,
+    target_origin: str | None = "https://app.example.com",
+) -> dict:
+    """Create a remediation plan and proposed patch awaiting explicit human approval."""
+    context = api_keys.get_current_api_key_context()
+    return await anyio.to_thread.run_sync(
+        _prepare_remediation, context.user_id, scan_id, finding_id, target_origin
+    )
+
+
+@mcp.tool()
+async def approve_remediation(plan_id: str, actor: str = "developer") -> dict:
+    """Explicitly approve a remediation plan before isolated execution."""
+    context = api_keys.get_current_api_key_context()
+    return await anyio.to_thread.run_sync(_approve_remediation, context.user_id, plan_id, actor)
+
+
+@mcp.tool()
+async def execute_remediation(
+    plan_id: str,
+    workspace_path: str | None = None,
+    require_sandcovery: bool = False,
+) -> dict:
+    """Execute an approved remediation plan in an isolated environment and re-scan."""
+    context = api_keys.get_current_api_key_context()
+    return await anyio.to_thread.run_sync(
+        _execute_remediation, context.user_id, plan_id, workspace_path, require_sandcovery
+    )
+
+
+@mcp.tool()
+async def verify_remediation(plan_id: str) -> dict:
+    """Inspect the verification outcome and before/after fingerprints for a remediation plan."""
+    context = api_keys.get_current_api_key_context()
+    return await anyio.to_thread.run_sync(_verify_remediation, context.user_id, plan_id)
+
+
 http_app = APIKeyMiddleware(mcp.streamable_http_app())

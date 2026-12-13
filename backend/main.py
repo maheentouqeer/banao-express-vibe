@@ -136,6 +136,8 @@ app.include_router(health.router)
 app.include_router(admin.router)
 app.include_router(billing.router)
 app.include_router(invites.router)
+from backend import remediation_routes
+app.include_router(remediation_routes.router)
 app.mount("/mcp", mcp_remote.http_app)
 
 

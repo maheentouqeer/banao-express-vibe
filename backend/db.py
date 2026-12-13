@@ -268,6 +268,48 @@ class Finding(Base):
     scan: Mapped["Scan"] = relationship(back_populates="findings")
 
 
+class RemediationPlan(Base):
+    """Structured remediation plan, human-approval gate, sandbox execution,
+    and before/after verification record for a prioritized finding."""
+
+    __tablename__ = "remediation_plans"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id"), nullable=False, index=True)
+    finding_id: Mapped[str | None] = mapped_column(ForeignKey("findings.id"), nullable=True, index=True)
+    fingerprint: Mapped[str] = mapped_column(String, nullable=False, index=True)
+
+    owner_token: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    org_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id"), nullable=True, index=True)
+
+    status: Mapped[str] = mapped_column(String, nullable=False, default="awaiting_approval", index=True)
+    file_path: Mapped[str] = mapped_column(String, nullable=False)
+    line_number: Mapped[int | None] = mapped_column(nullable=True)
+    rule_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    masked_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    analysis_provenance: Mapped[str] = mapped_column(String, nullable=False, default="deterministic")
+
+    plan_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_improvement: Mapped[str] = mapped_column(Text, nullable=False)
+    proposed_patch: Mapped[str] = mapped_column(Text, nullable=False)
+    target_origin: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    execution_backend: Mapped[str | None] = mapped_column(String, nullable=True)
+    sandbox_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    execution_logs: Mapped[str | None] = mapped_column(Text, nullable=True)
+    test_results: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verification_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    before_fingerprints: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_fingerprints: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class ScanJob(Base):
     """A unit of background work (run a scan, or re-scan). The database is the
     queue: it survives restarts and any number of API or worker processes can

@@ -383,3 +383,25 @@ GEMINI_API_KEY=your_key RUN_GEMINI_INTEGRATION=1 pytest tests/test_gemini_integr
 
 The test is skipped during ordinary runs. Successful model selection is also
 logged at INFO level for triage, explanation, and fix-prompt calls.
+
+
+---
+
+## Agent Stack 48 Upgrade — Autonomous Remediation & Verification
+
+> **Pre-Existing Project Disclosure:** VibeSecure's core multi-scanner pipeline (Semgrep, Gitleaks, CORS, Hardening, Supabase RLS), FastAPI backend, Next.js frontend, and base MCP servers existed prior to Agent Stack 48. The following capabilities were newly added for Agent Stack 48 (Primary Track: **Specialized AI Agents**; **Human+Tech Week**).
+
+### Remediation Agent Workflow
+`OBSERVE -> REASON -> PLAN -> REQUEST APPROVAL -> EXECUTE -> TEST -> VERIFY`
+
+- **Human Approval Gate:** `POST /api/remediations/prepare` generates a grounded remediation plan and proposed diff (`status: awaiting_approval`). Execution is **blocked (HTTP 403)** until a developer explicitly approves via `POST /api/remediations/{id}/approve`.
+- **Sandcovery Isolated Sandbox (`scanner/sandcovery_client.py`):** Integrates with Sandcovery's REST API (`POST /api/sandboxes`, `POST /api/sandboxes/{id}/exec`, `DELETE /api/sandboxes/{id}`) when `SANDCOVERY_API_KEY` is configured. When unconfigured, it executes in an isolated `tempfile.TemporaryDirectory()` copy (`execution_backend: local_isolated_tempdir`) and never simulates Sandcovery.
+- **Before/After Fingerprint Verification:** Re-runs VibeSecure scanners on the patched isolated workspace and classifies outcomes into `verified_resolved`, `still_present`, `new_findings_introduced`, `verification_incomplete`, or `execution_failed`.
+
+### Extended Streamable HTTP MCP Toolkit (`/mcp`)
+In addition to `scan_repository`, `scan_live_url`, `get_scan_status`, `get_findings`, and `rescan`, `mcp_remote.py` now exposes:
+- `get_security_context(scan_id)`
+- `prepare_remediation(scan_id, finding_id, target_origin)`
+- `approve_remediation(plan_id, actor)`
+- `execute_remediation(plan_id, workspace_path, require_sandcovery)`
+- `verify_remediation(plan_id)`

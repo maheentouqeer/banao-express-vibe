@@ -160,7 +160,32 @@ Do not output markdown code fences or any extra commentary, only valid JSON.
                     if sanitized:
                         gemini_models.report_success(model)
                         logger.info("Gemini triage succeeded with model %s", model)
-                        return sanitized
+                        # Reconcile against deterministic baseline so the LLM can NEVER
+                        # silently delete scanner findings.
+                        baseline = _fallback_triage(raw_findings)
+                        ai_by_id = {item["id"]: item for item in sanitized}
+                        reconciled = []
+                        omitted_count = 0
+                        for base_item in baseline:
+                            ai_item = ai_by_id.get(base_item["id"])
+                            if ai_item:
+                                merged = dict(base_item)
+                                merged["severity"] = ai_item["severity"]
+                                merged["analysis_provenance"] = "ai"
+                                reconciled.append(merged)
+                            else:
+                                omitted_count += 1
+                                fallback_item = dict(base_item)
+                                fallback_item["analysis_provenance"] = "deterministic"
+                                reconciled.append(fallback_item)
+                        if omitted_count:
+                            logger.warning(
+                                "Model %s omitted %d of %d findings; preserved with deterministic severity.",
+                                model,
+                                omitted_count,
+                                len(baseline),
+                            )
+                        return reconciled
 
                 logger.warning("Model %s returned unexpected output structure: %s", model, text)
 
