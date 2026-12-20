@@ -1,5 +1,6 @@
 """Load generator: ramps up concurrent scans and reports where things break.
 
+
     python -m loadtest.run --base http://127.0.0.1:8800 --levels 1,5,10,25,50,100
 
 Each level starts that many virtual users at once. Every user submits one scan
