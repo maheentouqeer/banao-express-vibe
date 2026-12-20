@@ -4,6 +4,7 @@ The stdio server is intentionally local-first: it scans the caller's workspace
 or an explicitly supplied public target and returns structured, actionable
 findings. It never prints to stdout outside the MCP protocol.
 
+
 Primary tools:
   scan_repository(repo_url)         scan a public Git repository
   scan_local_workspace(path)        scan files already present on disk
