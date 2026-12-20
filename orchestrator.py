@@ -3,6 +3,7 @@
 Two entry points everyone else builds against:
   run_full_scan(target) -> dict
   rescan(target, previous_findings) -> list[dict]
+  
 """
 import os
 from pathlib import Path
