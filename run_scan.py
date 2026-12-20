@@ -2,6 +2,7 @@
 
 No Streamlit, no FastAPI, no Gemini API key required — this exists so
 you can verify your part works correctly on its own, before anyone
+
 else's piece is wired in.
 
 Usage:
